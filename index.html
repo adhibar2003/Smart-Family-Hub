@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Smart Family Hub – IoT Multi-Asset & Resource Management</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e9eef3;--ink:#14202b;--mute:#5b6b7a;--card:#fff;--line:#d3dce5;--teal:#0f7b8a;--amber:#c98400;--red:#c23b3b;--green:#2e8b57}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.5 Figtree,system-ui,sans-serif}
+h1,h2,h3{font-family:'Bricolage Grotesque',Figtree,sans-serif;margin:0;line-height:1.15}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:20px clamp(16px,4vw,40px)}
+h1{font-size:clamp(22px,3.4vw,34px);font-weight:800}
+.sub{color:var(--mute);margin:4px 0 0;max-width:60ch}
+.role{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.role button{border:1px solid var(--line);background:#fff;padding:7px 14px;border-radius:20px;font:600 14px Figtree;cursor:pointer}
+.role button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+button:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:18px;padding:0 clamp(16px,4vw,40px) 40px}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px}
+section h2{font-size:19px;margin-bottom:12px}
+.col{display:flex;flex-direction:column;gap:18px}
+.hidden{display:none!important}
+svg text{font-family:Figtree,sans-serif}
+.room{fill:#f4f7fa;stroke:#9fb0bf;stroke-width:1.5}
+.dot{transition:cx .6s,cy .6s}
+.assets{list-style:none;margin:12px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+.assets li{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+.assets li.miss{border-color:var(--red);background:#fbeeee}
+.assets li.sel{outline:2px solid var(--teal)}
+.badge{font-weight:600;color:var(--teal)}.miss .badge{color:var(--red)}
+.gauges{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.g{border:1px solid var(--line);border-radius:8px;padding:12px}
+.g b{display:block;font:800 26px 'Bricolage Grotesque';}
+.g small{color:var(--mute)}
+.bar{height:8px;background:#e3eaf0;border-radius:4px;margin:8px 0;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--teal);transition:width .6s}
+.bar.low i{background:var(--red)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px}
+.ctl button,.mini{border:1px solid var(--ink);background:#fff;border-radius:6px;padding:8px 12px;font:600 14px Figtree;cursor:pointer}
+.ctl button:hover,.mini:hover{background:var(--ink);color:#fff}
+ul.feed{list-style:none;padding:0;margin:0;max-height:230px;overflow:auto}
+.feed li{padding:7px 0;border-bottom:1px solid var(--line)}
+.feed .crit{color:var(--red);font-weight:600}.feed .warn{color:var(--amber);font-weight:600}
+.log{font:13px/1.5 ui-monospace,Consolas,monospace;background:#14202b;color:#b9d6dd;border-radius:8px;padding:12px;height:170px;overflow:auto;white-space:pre-wrap}
+table{width:100%;border-collapse:collapse}td{padding:6px 4px;border-bottom:1px solid var(--line)}
+.note{color:var(--mute);font-size:13px;margin:8px 0 0}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Smart Family Hub</h1>
+    <p class="sub">Assets and household resources in one view. Simulated sensor data stands in for ESP32 nodes publishing over MQTT.</p>
+  </div>
+  <div class="role" role="group" aria-label="Signed in as"><span>Signed in as</span></div>
+</header>
+<main>
+  <div class="col">
+    <section data-min="0">
+      <h2>Where things are</h2>
+      <svg id="plan" viewBox="0 0 400 280" width="100%" role="img" aria-label="Floor plan with tracked assets"></svg>
+      <ul class="assets" id="assetList"></ul>
+      <p class="note">BLE tags are read by one scanner per room. A tag not seen for 20 seconds is flagged missing.</p>
+    </section>
+    <section data-min="1">
+      <h2>Alerts</h2>
+      <ul class="feed" id="alerts"><li>No alerts yet.</li></ul>
+    </section>
+    <section data-min="3">
+      <h2>MQTT messages</h2>
+      <div class="log" id="log" aria-live="off"></div>
+    </section>
+  </div>
+  <div class="col">
+    <section data-min="2">
+      <h2>Resources</h2>
+      <div class="gauges">
+        <div class="g"><small>Electricity now</small><b id="pw">–</b><div class="bar" id="pwBar"><i></i></div><small id="kwh"></small></div>
+        <div class="g"><small>Water tank</small><b id="tk">–</b><div class="bar" id="tkBar"><i></i></div><small id="tkNote"></small></div>
+        <div class="g"><small>LPG cylinder</small><b id="lp">–</b><div class="bar" id="lpBar"><i></i></div><small id="lpNote"></small></div>
+      </div>
+      <svg id="spark" viewBox="0 0 300 60" width="100%" height="60" role="img" aria-label="Recent power draw" style="margin-top:12px"></svg>
+    </section>
+    <section data-min="2">
+      <h2>Pantry stock</h2>
+      <table id="pantry"></table>
+      <p class="note" id="shopNote"></p>
+    </section>
+    <section data-min="2">
+      <h2>Try a scenario</h2>
+      <div class="ctl">
+        <button data-act="leak">Water leak at night</button>
+        <button data-act="gas">Gas leak in kitchen</button>
+        <button data-act="lost">Lose an asset</button>
+        <button data-act="surge">Power overload</button>
+        <button data-act="refill">Refill tank</button>
+      </div>
+    </section>
+    <section data-min="3">
+      <h2>Alert limits</h2>
+      <table>
+        <tr><td>Overload above (W)</td><td><input id="thP" type="number" value="2500" min="500" step="100" aria-label="Overload limit in watts"></td></tr>
+        <tr><td>Low LPG below (kg)</td><td><input id="thL" type="number" value="3" min="1" step="0.5" aria-label="Low LPG limit in kilograms"></td></tr>
+      </table>
+    </section>
+  </div>
+</main>
+<script>
+const ROLES=[['Admin',3],['Adult',2],['Child',1],['Guest',0]];
+const ROOMS={Hall:[10,10,180,120],Kitchen:[200,10,190,120],Bedroom:[10,140,180,130],Study:[200,140,190,130]};
+const rn=Object.keys(ROOMS);
+const S={rank:3,power:650,kwh:0,tank:78,pump:false,leak:false,lpg:12.4,lpgH:[],pwH:[],gas:false,surge:0,sel:null,
+ assets:[{n:'Car keys',r:'Hall',seen:0},{n:'Wallet',r:'Bedroom',seen:0},{n:'Laptop',r:'Study',seen:0},{n:'Document folder',r:'Study',seen:0},{n:'Cycle lock key',r:'Hall',seen:0}],
+ pantry:[['Rice',4.2,2],['Dal',1.6,1],['Cooking oil',0.9,1]],alerts:[],cool:{}};
+let t=0;
+const $=s=>document.querySelector(s);
+
+// role switcher
+const rb=$('.role');
+ROLES.forEach(([n,r])=>{const b=document.createElement('button');b.textContent=n;b.setAttribute('aria-pressed',r===3);b.onclick=()=>{S.rank=r;[...rb.querySelectorAll('button')].forEach(x=>x.setAttribute('aria-pressed',x===b));applyRole()};rb.append(b)});
+function applyRole(){document.querySelectorAll('[data-min]').forEach(e=>e.classList.toggle('hidden',S.rank<+e.dataset.min));renderAlerts()}
+
+// MQTT-style log
+function pub(topic,val){const l=$('#log');l.textContent+=`home/h01/${topic} ${val}\n`;const L=l.textContent.split('\n');if(L.length>40)l.textContent=L.slice(-30).join('\n');l.scrollTop=1e9}
+
+// alerts (level: crit/warn/info, min rank to see)
+function alert_(key,msg,lvl,min=2){const now=Date.now();if(S.cool[key]&&now-S.cool[key]<30000)return;S.cool[key]=now;
+ S.alerts.unshift({msg,lvl,min,time:new Date().toLocaleTimeString()});S.alerts=S.alerts.slice(0,30);renderAlerts()}
+function renderAlerts(){const v=S.alerts.filter(a=>S.rank>=a.min);$('#alerts').innerHTML=v.length?v.map(a=>`<li class="${a.lvl}">${a.time} – ${a.msg}</li>`).join(''):'<li>No alerts yet.</li>'}
+
+// forecasting: simple linear regression slope over last readings
+function slope(a){const n=a.length;if(n<5)return 0;const mx=(n-1)/2,my=a.reduce((x,y)=>x+y,0)/n;let num=0,den=0;a.forEach((y,i)=>{num+=(i-mx)*(y-my);den+=(i-mx)**2});return num/den}
+const mavg=(a,k=5)=>{const s=a.slice(-k);return s.reduce((x,y)=>x+y,0)/(s.length||1)};
+
+// floor plan
+function drawPlan(){let h='';rn.forEach(r=>{const[x,y,w,hh]=ROOMS[r];h+=`<rect class="room" x="${x}" y="${y}" width="${w}" height="${hh}" rx="6"/><text x="${x+10}" y="${y+22}" font-size="14" font-weight="600" fill="#5b6b7a">${r}</text>`;if(r==='Kitchen')h+=`<text x="${x+w-14}" y="${y+22}" text-anchor="end" font-size="12" fill="${S.gas?'#c23b3b':'#2e8b57'}">${S.gas?'Gas detected':'Air clear'}</text>`});
+ const cnt={};S.assets.forEach((a,i)=>{if(a.missing)return;const k=cnt[a.r]=(cnt[a.r]||0)+1;const[x,y,w,hh]=ROOMS[a.r];const cx=x+30+((k-1)%3)*50,cy=y+55+Math.floor((k-1)/3)*38;
+  h+=`<circle class="dot" cx="${cx}" cy="${cy}" r="${S.sel===i?13:10}" fill="${S.sel===i?'#c98400':'#0f7b8a'}"/><text x="${cx}" y="${cy+25}" text-anchor="middle" font-size="10.5" fill="#14202b">${a.n}</text>`});
+ $('#plan').innerHTML=h}
+function drawAssets(){$('#assetList').innerHTML=S.assets.map((a,i)=>`<li class="${a.missing?'miss':''} ${S.sel===i?'sel':''}" data-i="${i}" tabindex="0"><span>${a.n}</span><span class="badge">${a.missing?'Missing':a.r}</span></li>`).join('');
+ document.querySelectorAll('#assetList li').forEach(li=>{const go=()=>{S.sel=+li.dataset.i;drawAssets();drawPlan()};li.onclick=go;li.onkeydown=e=>{if(e.key==='Enter')go()}})}
+
+function bar(id,pct,low){const b=$(id);b.classList.toggle('low',low);b.firstElementChild.style.width=Math.max(0,Math.min(100,pct))+'%'}
+
+function tick(){t++;
+ // electricity
+ S.base=(S.base||650)*0.7+(500+Math.random()*900)*0.3;S.power=Math.round(S.base+(S.surge>0?2200:0));if(S.surge>0)S.surge--;
+ S.kwh+=S.power*10/60/1000;S.pwH.push(S.power);S.pwH=S.pwH.slice(-40);
+ const lim=+$('#thP').value;pub('hall/meter/power',S.power+' W');
+ if(S.power>lim)alert_('pw',`Power draw ${S.power} W is above the ${lim} W limit.`,'warn');
+ // water
+ let use=S.leak?2.2:Math.random()*0.7;if(S.pump)S.tank+=4;S.tank=Math.max(0,Math.min(100,S.tank-use));
+ if(S.tank<22&&!S.pump){S.pump=true;pub('terrace/pump','ON')}if(S.tank>92&&S.pump){S.pump=false;pub('terrace/pump','OFF')}
+ pub('terrace/tank/level',S.tank.toFixed(0)+' %');
+ if(S.leak)alert_('leak','Water flowing at night with no one using it. Possible leak.','crit');
+ // LPG
+ S.lpg=Math.max(0,S.lpg-(0.004+Math.random()*0.002));S.lpgH.push(S.lpg);S.lpgH=S.lpgH.slice(-30);pub('kitchen/lpg/weight',S.lpg.toFixed(2)+' kg');
+ const burn=-slope(S.lpgH)*144,days=burn>0?S.lpg/burn:null;
+ if(S.lpg<+$('#thL').value||(days&&days<5))alert_('lpg',`LPG is low: about ${days?days.toFixed(0):'few'} days left. Book a refill.`,'warn');
+ // pantry
+ S.pantry.forEach(p=>{p[1]=Math.max(0,p[1]-Math.random()*0.012)});
+ // gas
+ if(S.gas)alert_('gas','Gas detected in the kitchen. Turn off the regulator and open windows.','crit',1);
+ // assets: occasional movement, missing check
+ if(t%4===0){const a=S.assets[Math.floor(Math.random()*S.assets.length)];if(!a.missing){a.r=rn[Math.floor(Math.random()*4)];pub(a.r.toLowerCase()+'/ble/'+a.n.toLowerCase().replace(/ /g,'-'),'seen')}}
+ S.assets.forEach(a=>{if(a.lostAt&&!a.missing&&t-a.lostAt>=10){a.missing=true;alert_('m'+a.n,a.n+' has not been seen by any room scanner for 20 seconds.','warn',1)}});
+ render(days,burn)}
+
+function render(days,burn){
+ $('#pw').textContent=S.power+' W';bar('#pwBar',S.power/30,S.power>+$('#thP').value);$('#kwh').textContent=S.kwh.toFixed(2)+' kWh used this session';
+ $('#tk').textContent=S.tank.toFixed(0)+' %';bar('#tkBar',S.tank,S.tank<22);$('#tkNote').textContent=S.pump?'Pump running':S.leak?'Dropping fast':'Normal use';
+ $('#lp').textContent=S.lpg.toFixed(1)+' kg';bar('#lpBar',S.lpg/14.2*100,S.lpg<+$('#thL').value);$('#lpNote').textContent=days?`About ${days.toFixed(0)} days left (${burn.toFixed(2)} kg/day)`:'Collecting readings';
+ const mx=Math.max(...S.pwH,1),pts=S.pwH.map((v,i)=>`${(i/39*300).toFixed(0)},${(58-v/mx*54).toFixed(0)}`).join(' ');
+ $('#spark').innerHTML=`<polyline points="${pts}" fill="none" stroke="#0f7b8a" stroke-width="2"/>`;
+ $('#pantry').innerHTML=S.pantry.map(p=>`<tr><td>${p[0]}</td><td>${p[1].toFixed(2)} kg</td><td class="badge" style="${p[1]<p[2]?'color:#c23b3b':''}">${p[1]<p[2]?'Buy soon':'OK'}</td></tr>`).join('');
+ const need=S.pantry.filter(p=>p[1]<p[2]).map(p=>p[0]);$('#shopNote').textContent=need.length?'Shopping list: '+need.join(', '):'Shopping list is empty.';
+ drawPlan();drawAssets()}
+
+document.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{const a=b.dataset.act;
+ if(a==='leak'){S.leak=!S.leak;b.textContent=S.leak?'Stop the leak':'Water leak at night'}
+ if(a==='gas'){S.gas=!S.gas;b.textContent=S.gas?'Clear the gas':'Gas leak in kitchen'}
+ if(a==='lost'){const c=S.assets.filter(x=>!x.lostAt);if(c.length){c[0].lostAt=t;pub('all/ble/'+c[0].n.toLowerCase().replace(/ /g,'-'),'signal lost')}}
+ if(a==='surge')S.surge=4;
+ if(a==='refill'){S.tank=95;S.pump=false;S.leak=false;document.querySelector('[data-act=leak]').textContent='Water leak at night'}
+ delete S.cool.gas;delete S.cool.leak});
+
+applyRole();setInterval(tick,2000);tick();
+</script>
+</body>
+</html>
